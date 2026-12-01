@@ -1,5 +1,7 @@
 # RepoOps
 
+[Reviewer evidence and scope](docs/reviewer-evidence.md) · [CI workflow](.github/workflows/ci.yml)
+
 Evidence-driven software maintenance with bounded authority and verifiable completion.
 
 RepoOps is an open-source engineering project built around a strict idea:
