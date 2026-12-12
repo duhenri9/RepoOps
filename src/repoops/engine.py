@@ -90,12 +90,22 @@ def execute_fixture(fixture: Mapping[str, Any]) -> Receipt:
 
     if scope_violations:
         outcome = Outcome.REJECTED
-    elif stale_paths:
+    elif stale_paths or not required_checks:
         outcome = Outcome.INDETERMINATE
     elif all(check.passed for check in checks):
         outcome = Outcome.ACCEPTED
     else:
         outcome = Outcome.REJECTED
+
+    if not required_checks:
+        checks = (
+            *checks,
+            CheckEvidence(
+                name="required-verification-evidence",
+                passed=False,
+                detail="no verification checks were declared",
+            ),
+        )
 
     if stale_paths:
         checks = (
