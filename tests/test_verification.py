@@ -264,3 +264,23 @@ def test_stale_worktree_identity_blocks_command_execution(tmp_path: Path) -> Non
         check.name == "expected-base-head" and not check.passed for check in receipt.preconditions
     )
     assert not marker.exists()
+
+
+def test_head_change_with_identical_diff_is_indeterminate(tmp_path: Path) -> None:
+    root = make_repository(tmp_path)
+    before = _git(root, "rev-parse", "HEAD").strip()
+    definition = CommandDefinition(
+        "test.empty-commit",
+        "1",
+        ("git", "commit", "--allow-empty", "-m", "synthetic verification side effect"),
+    )
+    receipt = execute_verification_plan(
+        root,
+        {"request_id": "VERIFY-HEAD-001", "commands": ["test.empty-commit"]},
+        registry=_registry(definition),
+    )
+    assert receipt.commands[0].outcome is CommandOutcome.PASS
+    assert _git(root, "rev-parse", "HEAD").strip() != before
+    assert receipt.worktree_diff_sha256 == receipt.post_worktree_diff_sha256
+    assert receipt.outcome is VerificationOutcome.INDETERMINATE
+    assert not receipt.worktree_unchanged
