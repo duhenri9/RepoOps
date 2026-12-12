@@ -238,9 +238,19 @@ jobs:
           assert payload["pull_request_number"] == int(os.environ["PR_NUMBER"])
           PY
 
+      - name: Compare isolated pre-commit verification outcomes
+        run: |
+          python -m venv "$RUNNER_TEMP/precommit-benchmark"
+          "$RUNNER_TEMP/precommit-benchmark/bin/python" -m pip install . 'pre-commit==4.7.0'
+          "$RUNNER_TEMP/precommit-benchmark/bin/python" -m pip freeze > artifacts/precommit-benchmark-dependencies.txt
+          "$RUNNER_TEMP/precommit-benchmark/bin/python" benchmarks/precommit_continuity.py > artifacts/precommit-continuity.json
+          cat artifacts/precommit-continuity.json
+
       - name: Upload receipts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: repoops-v04-evidence
-          path: artifacts/*.json
+          path: |
+            artifacts/*.json
+            artifacts/precommit-benchmark-dependencies.txt
           if-no-files-found: error
