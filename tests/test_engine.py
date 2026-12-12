@@ -43,3 +43,14 @@ def test_receipt_digest_is_deterministic() -> None:
     assert first.receipt_sha256 == second.receipt_sha256
     assert first.repository_before_sha256 == second.repository_before_sha256
     assert first.repository_after_sha256 == second.repository_after_sha256
+
+
+def test_empty_verification_contract_cannot_certify_completion() -> None:
+    fixture = load("accepted.json")
+    fixture["contract"]["required_checks"] = []
+    receipt = execute_fixture(fixture)
+    assert receipt.outcome is Outcome.INDETERMINATE
+    assert any(
+        check.name == "required-verification-evidence" and not check.passed
+        for check in receipt.checks
+    )
