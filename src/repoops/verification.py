@@ -482,7 +482,16 @@ def execute_verification_plan(
         post_worktree_diff_sha256 = _sha256(
             post_worktree_diff.encode("utf-8", errors="surrogateescape")
         )
-        worktree_unchanged = post_worktree_diff_sha256 == worktree_diff_sha256
+        post_head = _run_git(root, ["rev-parse", "HEAD"]).strip()
+        same_head = post_head == base_head
+        preconditions.append(
+            CheckEvidence(
+                "post-base-head",
+                same_head,
+                f"expected={base_head} observed={post_head}",
+            )
+        )
+        worktree_unchanged = same_head and post_worktree_diff_sha256 == worktree_diff_sha256
     except GitAdapterError:
         post_worktree_diff_sha256 = _EMPTY_SHA256
         worktree_unchanged = False
