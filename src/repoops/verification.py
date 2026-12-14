@@ -155,11 +155,40 @@ def _build_environment(
     return child, tuple(sorted(safe_evidence)), unique_secrets
 
 
+def _redact_prefix(data: bytes, limit: int, secrets: tuple[bytes, ...]) -> bytes:
+    boundary = min(len(data), limit)
+    if not secrets:
+        return data[:boundary]
+    # Lookahead finds overlapping matches; merge their spans so no known-secret
+    # bytes within the original preview boundary are emitted.
+    alternatives = b"|".join(
+        re.escape(value) for value in sorted(set(secrets), key=len, reverse=True) if value
+    )
+    if not alternatives:
+        return data[:boundary]
+    matches = re.compile(b"(?=(" + alternatives + b"))").finditer(data)
+    result = bytearray()
+    cursor = 0
+    end = 0
+    for match in matches:
+        start = match.start()
+        if start >= boundary:
+            break
+        if start >= end:
+            result.extend(data[cursor:start])
+            result.extend(b"[REDACTED]")
+        end = max(end, start + len(match.group(1)))
+        cursor = end
+    result.extend(data[cursor:boundary])
+    return bytes(result)
+
+
 def _redact(text: str, secrets: tuple[str, ...]) -> str:
-    redacted = text
-    for secret in secrets:
-        redacted = redacted.replace(secret, "[REDACTED]")
-    return redacted
+    data = os.fsencode(text)
+    safe = _redact_prefix(data, len(data), tuple(os.fsencode(secret) for secret in secrets))
+    # OS environment strings may contain surrogateescaped bytes. Evidence must
+    # remain encodable JSON even for non-secret environment values.
+    return os.fsdecode(safe).encode("utf-8", errors="replace").decode("utf-8")
 
 
 def _stream_evidence(
@@ -180,13 +209,13 @@ def _stream_evidence(
         digest.update(chunk)
 
     stream.seek(0)
-    # Read past the preview boundary so a complete secret crossing it can be
-    # redacted before truncation. Cutting first exposes the secret's prefix.
-    overlap = max((len(secret.encode("utf-8")) for secret in secret_values), default=0)
+    encoded_secrets = tuple(os.fsencode(secret) for secret in secret_values)
+    overlap = max((len(secret) for secret in encoded_secrets), default=0)
     preview_bytes = stream.read(max_output_bytes + overlap)
-    preview = _redact(preview_bytes.decode("utf-8", errors="replace"), secret_values)
-    preview = preview.encode("utf-8")[:max_output_bytes].decode("utf-8", errors="ignore")
-    truncated = size > max_output_bytes
+    safe = _redact_prefix(preview_bytes, max_output_bytes, encoded_secrets)
+    encoded = safe.decode("utf-8", errors="replace").encode("utf-8")
+    preview = encoded[:max_output_bytes].decode("utf-8", errors="ignore")
+    truncated = size > max_output_bytes or len(encoded) > max_output_bytes
     if truncated:
         preview += "\n[TRUNCATED]"
     return digest.hexdigest(), preview, truncated
