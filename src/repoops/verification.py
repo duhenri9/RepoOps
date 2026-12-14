@@ -150,7 +150,9 @@ def _build_environment(
         else:
             evidence.append((key, value))
     unique_secrets = tuple(sorted(set(secret_values), key=len, reverse=True))
-    return child, tuple(sorted(evidence)), unique_secrets
+    # A known secret can also appear inside a non-secret-named variable.
+    safe_evidence = tuple((key, _redact(value, unique_secrets)) for key, value in evidence)
+    return child, tuple(sorted(safe_evidence)), unique_secrets
 
 
 def _redact(text: str, secrets: tuple[str, ...]) -> str:

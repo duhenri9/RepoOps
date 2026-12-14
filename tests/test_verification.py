@@ -229,6 +229,26 @@ def test_secret_crossing_preview_boundary_is_redacted_before_truncation(tmp_path
     assert "sensitive" not in json.dumps(receipt.to_dict())
 
 
+def test_known_secret_embedded_in_other_environment_evidence_is_redacted(tmp_path: Path) -> None:
+    root = make_repository(tmp_path)
+    secret = "sensitive-secret-value"
+    definition = CommandDefinition(
+        "test.secret-in-environment",
+        "1",
+        (sys.executable, "-c", "pass"),
+        environment_keys=("DISPLAY_CONTEXT", "REPOOPS_TEST_TOKEN"),
+    )
+    receipt = execute_verification_plan(
+        root,
+        {"request_id": "VERIFY-SECRET-ENVIRONMENT", "commands": [definition.command_id]},
+        registry=_registry(definition),
+        environment_source={"DISPLAY_CONTEXT": "prefix-" + secret, "REPOOPS_TEST_TOKEN": secret},
+    )
+    assert receipt.outcome is VerificationOutcome.VERIFIED
+    assert secret not in json.dumps(receipt.to_dict())
+    assert ("DISPLAY_CONTEXT", "prefix-[REDACTED]") in receipt.commands[0].environment
+
+
 def test_command_side_effect_makes_verification_indeterminate(tmp_path: Path) -> None:
     root = make_repository(tmp_path)
     definition = CommandDefinition(
