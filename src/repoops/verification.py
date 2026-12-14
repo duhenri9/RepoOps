@@ -178,9 +178,12 @@ def _stream_evidence(
         digest.update(chunk)
 
     stream.seek(0)
-    preview_bytes = stream.read(max_output_bytes)
-    preview = preview_bytes.decode("utf-8", errors="replace")
-    preview = _redact(preview, secret_values)
+    # Read past the preview boundary so a complete secret crossing it can be
+    # redacted before truncation. Cutting first exposes the secret's prefix.
+    overlap = max((len(secret.encode("utf-8")) for secret in secret_values), default=0)
+    preview_bytes = stream.read(max_output_bytes + overlap)
+    preview = _redact(preview_bytes.decode("utf-8", errors="replace"), secret_values)
+    preview = preview.encode("utf-8")[:max_output_bytes].decode("utf-8", errors="ignore")
     truncated = size > max_output_bytes
     if truncated:
         preview += "\n[TRUNCATED]"

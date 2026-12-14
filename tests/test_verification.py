@@ -208,6 +208,27 @@ def test_secret_environment_value_is_redacted_from_receipt_and_preview(tmp_path:
     assert command.stdout_sha256 == hashlib.sha256((secret + "\n").encode()).hexdigest()
 
 
+def test_secret_crossing_preview_boundary_is_redacted_before_truncation(tmp_path: Path) -> None:
+    root = make_repository(tmp_path)
+    secret = "sensitive-secret-value"
+    definition = CommandDefinition(
+        "test.secret-truncation",
+        "1",
+        (sys.executable, "-c", "import os; print('prefix:' + os.environ['REPOOPS_TEST_TOKEN'])"),
+        max_output_bytes=16,
+        environment_keys=("REPOOPS_TEST_TOKEN",),
+    )
+    receipt = execute_verification_plan(
+        root,
+        {"request_id": "VERIFY-SECRET-TRUNCATION", "commands": [definition.command_id]},
+        registry=_registry(definition),
+        environment_source={"REPOOPS_TEST_TOKEN": secret},
+    )
+    assert receipt.outcome is VerificationOutcome.VERIFIED
+    assert receipt.commands[0].stdout_preview == "prefix:[REDACTED\n[TRUNCATED]"
+    assert "sensitive" not in json.dumps(receipt.to_dict())
+
+
 def test_command_side_effect_makes_verification_indeterminate(tmp_path: Path) -> None:
     root = make_repository(tmp_path)
     definition = CommandDefinition(
