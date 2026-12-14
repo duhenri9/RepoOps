@@ -7,6 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from repoops.models import CommandOutcome, VerificationOutcome
 from repoops.verification import CommandDefinition, execute_verification_plan
 
@@ -325,3 +327,57 @@ def test_head_change_with_identical_diff_is_indeterminate(tmp_path: Path) -> Non
     assert receipt.worktree_diff_sha256 == receipt.post_worktree_diff_sha256
     assert receipt.outcome is VerificationOutcome.INDETERMINATE
     assert not receipt.worktree_unchanged
+
+
+def test_repeated_secret_at_original_preview_boundary(tmp_path: Path) -> None:
+    root = make_repository(tmp_path)
+    secret = "sensitive-value-" + "x" * 24
+    payload = (secret * 3).encode()
+    definition = CommandDefinition(
+        "test.repeated-secret",
+        "1",
+        (sys.executable, "-c", "import os; print(os.environ['REPOOPS_TEST_TOKEN'] * 3, end='')"),
+        max_output_bytes=len(secret) * 2 + 7,
+        environment_keys=("REPOOPS_TEST_TOKEN",),
+    )
+    receipt = execute_verification_plan(
+        root,
+        {"request_id": "VERIFY-REPEATED-SECRET", "commands": [definition.command_id]},
+        registry=_registry(definition),
+        environment_source={"REPOOPS_TEST_TOKEN": secret},
+    )
+    command = receipt.commands[0]
+    assert receipt.outcome is VerificationOutcome.VERIFIED
+    assert command.stdout_preview == "[REDACTED]" * 3 + "\n[TRUNCATED]"
+    assert command.stdout_truncated
+    assert command.stdout_sha256 == hashlib.sha256(payload).hexdigest()
+
+
+def test_surrogateescaped_secret_is_redacted_from_evidence(tmp_path: Path) -> None:
+    if os.name != "posix":
+        pytest.skip("surrogateescaped environment bytes are a POSIX contract")
+    root = make_repository(tmp_path)
+    secret = os.fsdecode(b"token-\xff-value")
+    definition = CommandDefinition(
+        "test.surrogate-secret",
+        "1",
+        (
+            sys.executable,
+            "-c",
+            "import os, sys; sys.stdout.buffer.write(os.fsencode(os.environ['TEST_TOKEN']))",
+        ),
+        environment_keys=("TEST_TOKEN", "DISPLAY_CONTEXT"),
+    )
+    receipt = execute_verification_plan(
+        root,
+        {"request_id": "VERIFY-SURROGATE-SECRET", "commands": [definition.command_id]},
+        registry=_registry(definition),
+        environment_source={"TEST_TOKEN": secret, "DISPLAY_CONTEXT": "prefix-" + secret},
+    )
+    command = receipt.commands[0]
+    assert receipt.outcome is VerificationOutcome.VERIFIED
+    assert command.stdout_preview == "[REDACTED]"
+    assert command.stdout_sha256 == hashlib.sha256(os.fsencode(secret)).hexdigest()
+    assert ("DISPLAY_CONTEXT", "prefix-[REDACTED]") in command.environment
+    assert ("TEST_TOKEN", "[REDACTED]") in command.environment
+    assert "token-" not in json.dumps(receipt.to_dict())
